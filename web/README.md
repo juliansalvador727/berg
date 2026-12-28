@@ -97,6 +97,14 @@ npx wrangler pages dev dist --ip localhost --port 5173
 
 `npm run test:unit` covers the links and the endpoint, against a stand-in for Redis.
 
+## About and privacy
+
+`about.html` is a second, static page, linked from the wordmark and the map-layers panel. Its source
+list comes from `catalog.json`. Its privacy section describes what the site does, so a change to
+`functions/api/popular.ts`, to a third-party host, or to Cloudflare's settings needs a change there
+too. Two of the hosts it names do not appear in `src/`: Cloudflare injects Web Analytics into the
+deployed page, and DuckDB fetches its Parquet extension from `extensions.duckdb.org`.
+
 ## Threading
 
 - **Worker** (`src/worker/`): DuckDB WASM, day-file prefetch, all SQL. Never the main thread — a
@@ -126,7 +134,6 @@ station boards, a dark city-labelled vector map, hillshade, and an observed-rout
 - create/license generic service-family GLBs and render them at close zoom;
 - build complete semantic rail PMTiles with tunnel/bridge attributes;
 - self-host the production basemap and terrain rather than relying on hosted map sources;
-- add About, source-license, and data-attribution UI;
 - make archive gaps explicit in the command-palette date experience;
 - measure cold-load and playback/query performance before investing in a custom GPU layer.
 

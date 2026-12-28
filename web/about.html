@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en" class="about">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0b0c0e" />
+    <meta name="description" content="What berg is, where its train data comes from, and what it records about visitors." />
+    <title>About and privacy · berg</title>
+  </head>
+  <body>
+    <main>
+      <a class="back" href="/">← Back to the map</a>
+      <h1>About berg</h1>
+      <p>
+        berg replays train movements across Europe on a map. Pick a day and a time, and every train in the
+        archive moves along its track as it ran then, coloured by how late it was. It shows the past, not live
+        traffic, so don't use it to plan a trip.
+      </p>
+      <p>
+        It is not affiliated with any railway. Positions between stations are worked out from departure and
+        arrival times, not from GPS.
+      </p>
+
+      <h2>How exact the times are</h2>
+      <p>Countries publish different things, and berg labels each one for what it is.</p>
+      <dl>
+        <dt>Observed</dt>
+        <dd>The times the railway recorded the train arriving and departing.</dd>
+        <dt>Final prediction</dt>
+        <dd>The last expected time that was announced for each stop.</dd>
+        <dt>Scheduled + reported delay</dt>
+        <dd>The timetable, shifted by the last delay reported in whole minutes.</dd>
+        <dt>Scheduled + interpolated delay</dt>
+        <dd>The timetable, shifted by delays measured only at the ends of the run and estimated in between.</dd>
+      </dl>
+      <p>Where a stop has no usable time, the timetable is used and the train is drawn as “unmeasured”.</p>
+
+      <h2 id="sources">Data sources</h2>
+      <div id="sources-list"><p>Loading the list of sources…</p></div>
+      <noscript><p>The list of sources needs JavaScript.</p></noscript>
+      <p>
+        Tracks are drawn from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> data, ©
+        OpenStreetMap contributors, under the Open Database Licence. The background map is by
+        <a href="https://openfreemap.org/">OpenFreeMap</a>, and the mountain relief uses
+        <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Terrain Tiles</a>.
+      </p>
+
+      <h2 id="privacy">Privacy</h2>
+      <p class="updated">Last updated 28 December 2026</p>
+      <p>
+        berg has no accounts and no advertising. It sets no cookies and saves nothing in your browser beyond
+        the ordinary cache. Your searches run inside your browser and are not sent anywhere.
+      </p>
+
+      <h3>Popular replays</h3>
+      <p>
+        If you follow a train for about 20 seconds, berg counts it towards the “Popular this week” list. Your
+        browser sends which train it was: its country, number, line, departure time and first stretch of track.
+      </p>
+      <p>
+        To count each visitor once per train per day, and to stop floods of fake counts, berg also uses your IP
+        address. It stores a scrambled code made from the address with a secret key, never the address itself.
+        The codes are deleted within 24 hours. The daily totals say only how often a train was followed, and are
+        deleted after eight days.
+      </p>
+      <p>The counts and codes are kept in a database run by Upstash, in Frankfurt, Germany.</p>
+
+      <h3>Visitor statistics</h3>
+      <p>
+        berg uses Cloudflare Web Analytics to see how many people visit and how fast pages load. It receives the
+        page address without any shared train or place, loading times, and your browser type. An ad blocker will
+        stop it, and berg works the same without it.
+      </p>
+
+      <h3>Other services your browser contacts</h3>
+      <p>Like any website you load something from, these can see your IP address and what was requested.</p>
+      <ul>
+        <li><strong>Cloudflare</strong> hosts this site and the train data. Your browser may also report failed connections to it. <a href="https://www.cloudflare.com/privacypolicy/">Privacy policy</a></li>
+        <li><strong>OpenFreeMap</strong> supplies the background map, so it sees which areas you look at. <a href="https://openfreemap.org/privacy/">Privacy policy</a></li>
+        <li><strong>Amazon Web Services</strong> supplies the mountain relief, and also sees which areas you look at. <a href="https://aws.amazon.com/privacy/">Privacy policy</a></li>
+        <li><strong>DuckDB</strong> supplies a part of the database software that runs in your browser. <a href="https://duckdb.org/">Website</a></li>
+      </ul>
+
+      <h3>Shared links</h3>
+      <p>
+        A link you copy contains a time and either a train or a map position. It contains nothing about you.
+      </p>
+
+      <h2 id="contact">Questions and corrections</h2>
+      <p>
+        Open an issue on <a href="https://github.com/juliansalvador727/berg/issues">GitHub</a>. Issues are
+        public, so leave out anything private.
+      </p>
+    </main>
+    <script type="module" src="/src/about.ts"></script>
+  </body>
+</html>

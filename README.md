@@ -1,120 +1,96 @@
+<div align="center">
+
 # berg
 
-Historical European train movements, replayed in the browser, coloured by how late each train
-is running.
+**berg replays years of real train journeys across Europe on an animated map.**
+**Pick any day and watch every train move along its track, coloured by how late it ran.**
 
-berg started as a Swiss train watcher and now covers Switzerland, Finland, the Netherlands,
-Belgium, Germany, Austria and Great Britain. Each country is its own dataset with its own source, coverage and
-time semantics. A cross-border layer links them so a train can be followed from one country
-into the next.
+[**Open the map →**](https://berg-rail-observer.pages.dev)
 
-The serving path has no application backend: daily Parquet files live on Cloudflare R2,
-DuckDB WASM queries them in a Web Worker, and MapLibre/deck.gl renders trains in the browser.
-Where the source has them, measured arrival and departure times anchor each train at
-intermediate stops rather than only at the ends of a trip.
+[![CI](https://github.com/juliansalvador727/berg/actions/workflows/ci.yml/badge.svg)](https://github.com/juliansalvador727/berg/actions/workflows/ci.yml)
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white)
+![DuckDB](https://img.shields.io/badge/DuckDB-FFF000?logo=duckdb&logoColor=black)
+![Cloudflare](https://img.shields.io/badge/Cloudflare-F38020?logo=cloudflare&logoColor=white)
 
-## Datasets
+<img src="docs/images/hero.gif" alt="Trains across Switzerland, southern Germany and Austria during a morning rush hour, at 600 times normal speed" width="100%">
 
-| Country | Source | Coverage | Legs | Times |
-|---|---|---|---:|---|
-| Switzerland | opentransportdata.swiss Ist-Daten | 2018-01 to 2026-08 | 431.3M | observed |
-| Finland | Fintraffic / Digitraffic | 2023-01-01 to 2026-08-30 | 17.5M | observed |
-| Netherlands | Rijden de Treinen | 2023-01-01 to 2026-08-30 | 59.9M | scheduled + reported delay |
-| Belgium | Infrabel punctuality files | 2023-01-01 to 2026-08-30 | 46.0M | observed |
-| Germany | DB IRIS via piebro/deutsche-bahn-data | 2025-11-03 to 2026-08-30 | 124.2M | final prediction |
-| Austria | ÖBB-Infrastruktur train runs + ÖBB-PV GTFS | 2025-12-15 to 2026-09-05 | 16.0M | scheduled + interpolated delay |
-| Great Britain | National Rail Darwin, archived Push Port | 2025-09-08 to 2026-09-26 | 84.8M | observed |
+</div>
 
-Great Britain touches no other dataset (Eurostar stops at the tunnel), so it has no
-cross-border links. The first six overlap from 2025-12-15 to 2026-08-30, and the viewer opens on the first day they all
-share. Outside a country's coverage the map says so instead of showing an empty network.
+## What you can do
 
-The "Times" column matters. Observed data is what the train actually did. The Netherlands only
-publishes the last reported delay in whole minutes, Germany's archive holds the last prediction
-the crawler saw, and Austria only has actual times at the first and last operating point of each
-run, so stop times in between are interpolated. The UI labels each of these, and where two
-datasets hold the same movement near a border, only the copy with stronger evidence is drawn.
+- ⏩ **Travel in time.** Jump to any day in the archive and play it at 1× to 600× speed.
+- 🚆 **Follow a train.** Search for it or click it, and the map rides along, even across some borders.
+- 🚉 **Open a station.** See what left, when, and where it stopped on the way.
+- 🔗 **Share a moment.** Copy a link to an exact train and time, like [this one](https://berg-rail-observer.pages.dev/?train=ch/2026-06-10/ch:1:sjyid:100001:151-001&t=2026-06-10T09:51:00Z).
+- 🔥 **See what's popular.** Browse the trains other visitors followed this week.
 
-Switzerland was not rebuilt for any of this. It stays at the bucket root with its original ids,
-and the other countries live under `datasets/<id>/`. A root `catalog.json` lists them all.
+<img src="docs/images/follow.gif" alt="Following a EuroCity train into Zürich, with its route in red" width="100%">
 
-Italy and Poland are being fetched but are not built yet. Most other European countries have no
-downloadable per-stop history; `europe.md` records what was checked.
-
-## Layout
-
-| Path | What it is |
+| Seven countries at once | Station departures |
 |---|---|
-| `pipeline/` | Dagster + DuckDB: source archives to daily leg/journey Parquet and R2 |
-| `pipeline/src/berg_pipeline/europe/` | Per-country adapters, the shared stop-to-leg builder, catalog and cross-border links |
-| `geometry/` | OSM rail graph to one shared polyline per station pair |
-| `web/` | Vite + TypeScript + MapLibre + deck.gl + DuckDB WASM frontend |
-| `infra/` | R2 CORS configuration and the monthly GitHub Actions workflow |
-| `docs/` | Measured source-data findings per country, the cross-border rules and coverage censuses |
+| <img src="docs/images/europe.png" alt="Trains running across central Europe and Great Britain on a weekday morning"> | <img src="docs/images/station-board.png" alt="Departures at Zürich Triemli station beside the map"> |
 
-## Quick start
+## Countries
 
-The R2 CORS policy permits the exact local origin `http://localhost:5173`:
+The archive holds about 900 million station-to-station trips. Some countries record when a train really arrived, while others only publish a delay or a last prediction. berg labels which is which.
+
+| | Country | From | To | Times |
+|---|---|---|---|---|
+| 🇨🇭 | Switzerland | Jan 2018 | updated monthly | Observed |
+| 🇧🇪 | Belgium | Jan 2023 | Aug 2026 | Observed |
+| 🇫🇮 | Finland | Jan 2023 | Aug 2026 | Observed |
+| 🇬🇧 | Great Britain | Sep 2025 | Sep 2026 | Observed |
+| 🇮🇹 | Italy | Feb 2023 | Sep 2026 | Schedule + reported delay |
+| 🇳🇱 | Netherlands | Jan 2023 | Aug 2026 | Schedule + reported delay |
+| 🇦🇹 | Austria | Dec 2025 | Sep 2026 | Schedule + estimated delay |
+| 🇩🇪 | Germany | Nov 2025 | Aug 2026 | Last prediction |
+
+## How it works
+
+```mermaid
+flowchart LR
+  A[Railway open data] --> B[Python + DuckDB pipeline]
+  B --> C[(Daily Parquet files<br>on Cloudflare R2)]
+  C --> D[DuckDB in your browser]
+  D --> E[MapLibre + deck.gl map]
+```
+
+There is no server behind the map. A pipeline turns each day of railway data into small files, and your browser downloads and queries only the days it needs. Tracks come from OpenStreetMap, so trains follow the real line between stations. The one exception is the popular list, which uses a small Cloudflare function and Redis, and the map works without it.
+
+## Run it locally
+
+You need Node.js 22 or newer. The data is already online, so there is nothing else to set up.
 
 ```sh
-cd web
+git clone https://github.com/juliansalvador727/berg.git
+cd berg/web
 npm install
 npm run dev -- --host localhost --port 5173
 ```
 
-Open <http://localhost:5173>. Do not substitute `127.0.0.1`; it is a different browser origin
-and is intentionally not in the production bucket's CORS allowlist.
+Then open <http://localhost:5173>. Use that exact address, because the data server only accepts requests from it.
 
-Pipeline development:
+## Project layout
 
-```sh
-cd pipeline
-uv sync
-uv run pytest
-uv run ruff check .
-uv run dagster dev -m berg_pipeline.definitions
-```
+| Folder | What's inside |
+|---|---|
+| [`web/`](web/README.md) | The map: TypeScript, Vite, MapLibre, deck.gl and DuckDB WASM |
+| [`pipeline/`](pipeline/README.md) | Turns railway archives into daily files: Python, Dagster and DuckDB |
+| [`geometry/`](geometry/README.md) | Builds the track between each pair of stations from OpenStreetMap |
+| [`infra/`](infra/README.md) | Storage, access rules and the monthly update |
+| [`docs/`](docs) | Notes on each country's data and its quirks |
 
-Every dataset is already published. Do not start a rebuild for ordinary frontend work.
+## Credits
 
-Swiss rebuild and sync procedures are in [`pipeline/README.md`](pipeline/README.md). Each
-European country follows the same pattern:
+berg is not affiliated with any railway. It exists thanks to open data from:
 
-```sh
-cd pipeline
-uv run python scripts/build_nl.py --fetch   # or build_be / build_de / build_at / build_gb; Finland uses fetch_fi.py then build_fi.py
-# run the geometry job for that country (see geometry/README.md)
-uv run python scripts/sync_dataset.py nl
-```
-
-After any dataset changes, rebuild the cross-border layer with `scripts/build_links.py` and
-`scripts/sync_links.py`.
-
-The whole bucket has to stay inside the Cloudflare R2 free tier (10 GB). Each dataset has a size
-cap and `sync_dataset.py` refuses to upload past it. It is currently around 6.1 GB.
-
-## Documentation
-
-- [`current_state.md`](current_state.md): current numbers, validation, known issues and next work
-- [`europe.md`](europe.md): the European plan, R2 budget, identity model and country research
-- [`docs/cross-border.md`](docs/cross-border.md): station crosswalk, dedup and journey links
-- [`docs/data-notes.md`](docs/data-notes.md): Swiss source-data behavior and design decisions
-- `docs/data-notes-{fi,nl,be,de,at,gb}.md`: the same for each European dataset
-- [`docs/product-roadmap.md`](docs/product-roadmap.md): observer UI, GLB, detailed rail map,
-  terrain, search and station-board plan
-- [`infra/README.md`](infra/README.md): bucket contract, CORS and steady-state operations
-
-## Attribution
-
-- Switzerland: [opentransportdata.swiss](https://opentransportdata.swiss)
-- Finland: [Fintraffic / Digitraffic](https://www.digitraffic.fi), CC BY 4.0
-- Netherlands: [Rijden de Treinen](https://www.rijdendetreinen.nl), CC BY 4.0
-- Belgium: [Infrabel](https://opendata.infrabel.be), CC0
-- Germany: Deutsche Bahn Timetables and StaDa APIs via
-  [piebro/deutsche-bahn-data](https://huggingface.co/datasets/piebro/deutsche-bahn-data), CC BY 4.0
-- Austria: ÖBB-Infrastruktur (CC BY 3.0 AT) and ÖBB-Personenverkehr (CC BY 4.0)
-- Great Britain: National Rail Enquiries (Darwin, OGL v2.0 as amended by NRE), archived by
-  [ilovetrains.co.uk](https://ilovetrains.co.uk/darwin-push-port); stations from NaPTAN (OGL v3.0)
-- Rail geometry and map data: [OpenStreetMap contributors](https://www.openstreetmap.org/copyright),
-  ODbL
-- Planned production basemap packaging: [Protomaps](https://protomaps.com)
+- **Switzerland:** [opentransportdata.swiss](https://opentransportdata.swiss)
+- **Belgium:** [Infrabel](https://opendata.infrabel.be), CC0
+- **Finland:** [Fintraffic / Digitraffic](https://www.digitraffic.fi), CC BY 4.0
+- **Great Britain:** National Rail Enquiries (Darwin), OGL v2.0 as amended by NRE, archived by [ilovetrains.co.uk](https://ilovetrains.co.uk/darwin-push-port); stations from NaPTAN, OGL v3.0
+- **Italy:** [TrainStats](https://trainstats.altervista.org), collected from ViaggiaTreno
+- **Netherlands:** [Rijden de Treinen](https://www.rijdendetreinen.nl), CC BY 4.0
+- **Austria:** ÖBB-Infrastruktur, CC BY 3.0 AT, and ÖBB-Personenverkehr, CC BY 4.0
+- **Germany:** Deutsche Bahn, via [piebro/deutsche-bahn-data](https://github.com/piebro/deutsche-bahn-data), CC BY 4.0
+- **Maps:** © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL; background map by [OpenFreeMap](https://openfreemap.org); relief from [Terrain Tiles](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)

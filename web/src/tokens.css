@@ -1,0 +1,26 @@
+/* Shared by the map and the about page. Kept apart from style.css so that Vite leaves style.css in
+   the map's own bundle, after MapLibre's stylesheet, which it overrides. */
+:root {
+  color-scheme: dark;
+  font-family: "Noto Sans Variable", "Noto Sans", system-ui, sans-serif;
+  font-size: 13px;
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+  --bg: #0b0c0e;
+  --panel: rgba(19, 20, 23, 0.88);
+  --panel-solid: #141518;
+  --hover: rgba(255, 255, 255, 0.06);
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --text: #ececef;
+  --text-2: #a3a5ad;
+  --text-3: #6e7078;
+  --accent: #e5484d;
+  --accent-soft: rgba(229, 72, 77, 0.14);
+  --warn: #f0b35a;
+  --radius: 10px;
+  --radius-sm: 6px;
+  --gap: 12px;
+  --shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+  --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+}

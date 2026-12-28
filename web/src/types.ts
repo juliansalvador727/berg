@@ -53,6 +53,15 @@ export type TimeSemantics =
   | "delay_interpolated"
   | "scheduled";
 
+/** How a dataset's times may be described. Never render weaker evidence as "observed". */
+export const EVIDENCE_LABEL: Record<TimeSemantics, string> = {
+  observed: "observed",
+  final_prediction: "final-prediction",
+  delay_only: "scheduled + reported delay",
+  delay_interpolated: "scheduled + interpolated delay",
+  scheduled: "scheduled",
+};
+
 /**
  * One entry of catalog.json (berg_pipeline/europe/catalog.py is the authority). `path` is
  * relative to the data base URL; "" is the Swiss archive at the bucket root.

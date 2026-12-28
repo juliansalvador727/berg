@@ -5,6 +5,7 @@ import { PathLayer } from "@deck.gl/layers";
 import maplibregl from "maplibre-gl";
 import "@fontsource-variable/noto-sans";
 import "maplibre-gl/dist/maplibre-gl.css";
+import "./tokens.css";
 import "./style.css";
 
 import { ActivityChart } from "./activity";
@@ -28,7 +29,7 @@ import {
 } from "./render/trains";
 import { legsFromColumns } from "./legColumns";
 import { BRIDGE_ROUTE_BASE, CrossBorder, dedupe, FLAG_BRIDGE, type Link } from "./links";
-import { type DatasetInfo, FLAG_SCHEDULED_FALLBACK, type Leg, type Manifest, type TimeSemantics } from "./types";
+import { type DatasetInfo, EVIDENCE_LABEL, FLAG_SCHEDULED_FALLBACK, type Leg, type Manifest } from "./types";
 import type {
   JourneySearchResult,
   StationBoardDeparture,
@@ -170,15 +171,6 @@ const SERVICE_GROUPS: ServiceGroup[] = [
   },
 ];
 const OTHER_GROUP = "other";
-
-/** How a dataset's times may be described. Never render weaker evidence as "observed". */
-const EVIDENCE_LABEL: Record<TimeSemantics, string> = {
-  observed: "observed",
-  final_prediction: "final-prediction",
-  delay_only: "scheduled + reported delay",
-  delay_interpolated: "scheduled + interpolated delay",
-  scheduled: "scheduled",
-};
 
 const REFETCH_MARGIN_S = 60;
 const DEFAULT_DAY = "2018-01-01";
