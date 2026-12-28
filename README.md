@@ -19,11 +19,11 @@
 
 ## What you can do
 
-- ⏩ **Travel in time.** Jump to any day in the archive and play it at 1× to 600× speed.
-- 🚆 **Follow a train.** Search for it or click it, and the map rides along, even across some borders.
-- 🚉 **Open a station.** See what left, when, and where it stopped on the way.
-- 🔗 **Share a moment.** Copy a link to an exact train and time, like [this one](https://berg-rail-observer.pages.dev/?train=ch/2026-06-10/ch:1:sjyid:100001:151-001&t=2026-06-10T09:51:00Z).
-- 🔥 **See what's popular.** Browse the trains other visitors followed this week.
+- **Travel in time.** Jump to any day in the archive and play it at 1× to 600× speed.
+- **Follow a train.** Search for it or click it, and the map rides along, even across some borders.
+- **Open a station.** See what left, when, and where it stopped on the way.
+- **Share a moment.** Copy a link to an exact train and time, like [this one](https://berg-rail-observer.pages.dev/?train=ch/2026-06-10/ch:1:sjyid:100001:151-001&t=2026-06-10T09:51:00Z).
+- **See what's popular.** Browse the trains other visitors followed this week.
 
 <img src="docs/images/follow.gif" alt="Following a EuroCity train into Zürich, with its route in red" width="100%">
 
