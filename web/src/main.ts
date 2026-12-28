@@ -10,6 +10,8 @@ import "./style.css";
 import { ActivityChart } from "./activity";
 import { Clock, SPEEDS } from "./clock";
 import { BUFFER_SECONDS, INITIAL_VIEW, MAP_STYLE_URL, TERRAIN_TILE_URL, datasetUrl } from "./config";
+import { FEATURED, loadPopular, recordReplay } from "./popular";
+import { buildLink, parseLink, type PopularTrain, type TrainRef } from "./replay";
 import { fetchRoutes, type RoutePath, type Routes } from "./routes";
 import {
   type ColorMode,
@@ -180,6 +182,12 @@ const EVIDENCE_LABEL: Record<TimeSemantics, string> = {
 
 const REFETCH_MARGIN_S = 60;
 const DEFAULT_DAY = "2018-01-01";
+/** Following a train this long, in real time, counts as having watched it. */
+const REPLAY_COUNTS_AFTER_MS = 20_000;
+/** Below this many popular trains, the hand-picked ones are listed too. */
+const MIN_POPULAR = 5;
+/** A shared moment opens slower than the default 600×, which would be past it in a blink. */
+const SHARED_MOMENT_SPEED = 60;
 let nextRequestId = 1;
 
 /** Approximate ground resolution at the map center for zoom-adaptive arrow smoothing. */
@@ -401,11 +409,13 @@ async function main(): Promise<void> {
   // Phones report a devicePixelRatio of 3; drawing at 2 costs 2.25x fewer pixels per frame and
   // looks the same at arm's length.
   const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+  const sharedLink = parseLink(window.location.search);
+  const initialView = sharedLink?.view;
   const map = new maplibregl.Map({
     container: "map",
     style: MAP_STYLE_URL,
-    center: [INITIAL_VIEW.longitude, INITIAL_VIEW.latitude],
-    zoom: INITIAL_VIEW.zoom,
+    center: [initialView?.lon ?? INITIAL_VIEW.longitude, initialView?.lat ?? INITIAL_VIEW.latitude],
+    zoom: initialView?.zoom ?? INITIAL_VIEW.zoom,
     pitch: e2eMode ? 0 : 24,
     bearing: 0,
     maxPitch: 70,
@@ -438,19 +448,23 @@ async function main(): Promise<void> {
     : (substantialDays[substantialDays.length - 1] ?? swissDays[swissDays.length - 1]!));
   const tMin = Date.parse(`${allDays[0]}T00:00:00Z`) / 1000;
   const tMax = Date.parse(`${allDays[allDays.length - 1]}T23:59:59Z`) / 1000;
-  const clock = new Clock(Date.parse(`${initialDay}T06:00:00Z`) / 1000);
-  clock.setSpeed(600);
+  const sharedTime =
+    sharedLink?.time ?? (sharedLink?.train ? Date.parse(`${sharedLink.train.day}T06:00:00Z`) / 1000 : undefined);
+  const openAtShared = sharedTime !== undefined && sharedTime >= tMin && sharedTime <= tMax;
+  const clock = new Clock(openAtShared ? sharedTime : Date.parse(`${initialDay}T06:00:00Z`) / 1000);
+  clock.setSpeed(openAtShared ? SHARED_MOMENT_SPEED : 600);
   clock.play();
 
   // Start the first window's day files now, so they download alongside the static layer and the
   // basemap instead of after them. Same countries the first refill will ask for: in view, and
-  // with data that day. The worker shares the download with the window query that follows.
-  {
+  // with data that day. The worker shares the download with the window query that follows. A
+  // shared train is looked up by its own query instead, and may be nowhere near this view.
+  if (!sharedLink?.train) {
     const bounds = map.getBounds();
     for (const { index, bbox: [west, south, east, north] } of datasets) {
       const inView =
         west <= bounds.getEast() && east >= bounds.getWest() && south <= bounds.getNorth() && north >= bounds.getSouth();
-      const days = [utcDay(clock.simTime - manifests[index]!.max_leg_duration_s), initialDay].filter(
+      const days = [utcDay(clock.simTime - manifests[index]!.max_leg_duration_s), utcDay(clock.simTime)].filter(
         (day, i, all) => all.indexOf(day) === i && day in manifests[index]!.days,
       );
       if (inView && days.length > 0) tell(worker, { kind: "prefetch", dataset: index, days });
@@ -502,10 +516,20 @@ async function main(): Promise<void> {
   const typeColor = (leg: Leg): RGB => views[leg.dataset]?.colors[leg.type] ?? [200, 200, 200];
 
   setProgress(64, "Loading the map and mountain relief…");
-  // The basemap is context, not content: drop road names, house numbers, and POIs.
+  // The basemap is context, not content: keep water, relief, towns, motorways and major roads,
+  // and borders. OSM railways would compete with the observed tracks.
+  const clutter =
+    /^(roadname_|highway_name_|housenumber|poi_|railway|building|aeroway|highway_path|highway_minor|road_|landcover_wood|landuse_park|boundary_state|place_other|place_suburb)/;
   for (const layer of map.getStyle().layers ?? []) {
-    if (/^(roadname_|housenumber|poi_)/.test(layer.id)) map.setLayoutProperty(layer.id, "visibility", "none");
+    if (clutter.test(layer.id)) map.setLayoutProperty(layer.id, "visibility", "none");
   }
+  // Territorial-water limits would draw a second, phantom coastline out at sea.
+  for (const id of ["boundary_country_z0-4", "boundary_country_z5-"]) {
+    const filter = map.getLayer(id) && map.getFilter(id);
+    if (filter) map.setFilter(id, ["all", filter, ["!=", ["get", "maritime"], 1]] as maplibregl.FilterSpecification);
+  }
+  // OpenFreeMap's sea matches flat land under the hillshade; darken it so coasts read.
+  if (map.getLayer("water")) map.setPaintProperty("water", "fill-color", "rgb(13, 16, 20)");
 
   if (!e2eMode) {
     try {
@@ -535,6 +559,9 @@ async function main(): Promise<void> {
         },
         beneath,
       );
+      // OpenFreeMap draws water second, under the land fills. Lift it over the relief, or the
+      // terrain's seafloor shades the sea and its tile edges show along the coast.
+      if (map.getLayer("water")) map.moveLayer("water", beneath);
     } catch (error) {
       console.warn("terrain relief unavailable", error);
     }
@@ -902,6 +929,62 @@ async function main(): Promise<void> {
     details.classList.remove("hidden");
   };
   const hideDetails = () => details.classList.add("hidden");
+
+  const trainRef = (journey: JourneySearchResult): TrainRef => ({
+    dataset: datasets[journey.dataset]!.id,
+    day: utcDay(journey.start),
+    trip: journey.tripId,
+  });
+  const toast = byId<HTMLDivElement>("toast");
+  let toastTimer = 0;
+  const showToast = (message: string) => {
+    window.clearTimeout(toastTimer);
+    toast.textContent = message;
+    toast.classList.remove("hidden");
+    toastTimer = window.setTimeout(() => toast.classList.add("hidden"), 2_500);
+  };
+  /** Copy a link to this instant: of the followed train, or else of the map as it is framed. */
+  const copyLink = async () => {
+    const { lat, lng } = map.getCenter();
+    const url = buildLink(window.location.origin + window.location.pathname, {
+      time: clock.simTime,
+      ...(selectedJourney ? { train: trainRef(selectedJourney) } : { view: { lat, lon: lng, zoom: map.getZoom() } }),
+    });
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast("Link copied");
+    } catch {
+      // No clipboard permission, or a plain-HTTP page.
+      window.history.replaceState(null, "", url);
+      showToast("Could not copy · the link is in the address bar");
+    }
+  };
+  byId<HTMLButtonElement>("share-button").onclick = () => void copyLink();
+
+  /**
+   * Called every frame, acts when the followed train changes: the address bar names it, so a
+   * reload or a bookmark returns to it, and following it long enough counts towards the popular
+   * list. A shared link that opened the page is left as it came until then.
+   */
+  let followedKey = "";
+  let replayTimer = 0;
+  const followed = () => (selectedJourney ? JSON.stringify(trainRef(selectedJourney)) : "");
+  const onFollowedTrain = (keepUrl = false) => {
+    const key = followed();
+    if (key === followedKey) return;
+    followedKey = key;
+    window.clearTimeout(replayTimer);
+    const journey = selectedJourney;
+    if (!keepUrl) {
+      window.history.replaceState(null, "", buildLink(window.location.href, journey && { train: trainRef(journey) }));
+    }
+    if (!journey) return;
+    replayTimer = window.setTimeout(() => {
+      if (followed() !== key || document.visibilityState !== "visible") return;
+      const { tripId: trip, start, line, firstRouteId: routeId } = journey;
+      recordReplay({ dataset: datasets[journey.dataset]!.id, trip, start, line, routeId });
+    }, REPLAY_COUNTS_AFTER_MS);
+  };
   const stopSpectating = (hidePanel = true) => {
     spectateGeneration++;
     selectedJourney = null;
@@ -918,6 +1001,7 @@ async function main(): Promise<void> {
     return `<div class="source">${escapeHtml(info.name)} · ${escapeHtml(EVIDENCE_LABEL[info.time_semantics] ?? info.time_semantics)} times · ${sourceLink(info)}</div>`;
   };
   detailsContent.addEventListener("click", (event) => {
+    if (event.target instanceof Element && event.target.closest("[data-copy-link]")) void copyLink();
     const target = event.target instanceof Element
       ? event.target.closest<HTMLButtonElement>("[data-stop-spectating]")
       : null;
@@ -1104,6 +1188,49 @@ async function main(): Promise<void> {
   const showTrainSearchPrompt = () => {
     commandContext.textContent = "Find a train on the displayed day";
     commandResults.innerHTML = `<div class="empty">Search by train number, journey identity, or line — for example IC5, S1, or ICE. Enter a date such as 02/01/2018 08:00 to jump there.${multiCountry ? " Type a country name to fly there." : ""}</div>`;
+    void showPopular();
+  };
+
+  /** Below the prompt: what others follow, topped up with hand-picked trains while that is thin. */
+  const showPopular = async () => {
+    const published = (train: PopularTrain) => {
+      const index = datasets.findIndex((info) => info.id === train.dataset);
+      return index >= 0 && utcDay(train.start) in manifests[index]!.days;
+    };
+    const popular = (await loadPopular()).filter(published);
+    // The visitor may have started typing, or closed and reopened the palette, meanwhile.
+    if (commandInput.value.trim() || commandResults.querySelector("h3")) return;
+    const add = (train: PopularTrain, title: string, note: string) => {
+      const info = datasets.find(({ id }) => id === train.dataset)!;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "command-item";
+      button.innerHTML = `
+        <span class="token">${escapeHtml(train.line || trainNumber(train.trip, info.id))}</span>
+        <span><strong>${escapeHtml(title)}${multiCountry ? `<span class="country-tag">${escapeHtml(info.country)}</span>` : ""}</strong>
+        <small>${fmtDay(utcDay(train.start))} · ${escapeHtml(note)}</small></span>
+        <time>${fmtShortTime(train.start, info.timezone)}</time>`;
+      button.onclick = () =>
+        void openTrain({ dataset: train.dataset, day: utcDay(train.start), trip: train.trip }, train.start);
+      commandResults.appendChild(button);
+    };
+    const heading = (text: string) => commandResults.insertAdjacentHTML("beforeend", `<h3>${text}</h3>`);
+
+    if (popular.length > 0) heading("Popular this week");
+    for (const train of popular) {
+      const { index, name } = datasets.find((info) => info.id === train.dataset)!;
+      // Station names come with a country's static layer, which is only loaded once seen.
+      const route = views[index] && routeDescription(index, train.routeId);
+      const title = route ? `${route.from} → ${route.to}` : `A train in ${name}`;
+      add(train, title, `followed ${train.views === 1 ? "once" : `${train.views.toLocaleString("en-GB")} times`}`);
+    }
+    if (popular.length >= MIN_POPULAR) return;
+    const listed = new Set(popular.map(({ dataset, trip, start }) => `${dataset}/${trip}/${start}`));
+    const featured = FEATURED.filter(
+      (train) => published(train) && !listed.has(`${train.dataset}/${train.trip}/${train.start}`),
+    );
+    if (featured.length > 0) heading("Worth watching");
+    for (const train of featured) add(train, `${train.from} → ${train.to}`, train.note);
   };
 
   const openCommand = () => {
@@ -1177,6 +1304,7 @@ async function main(): Promise<void> {
     window.clearTimeout(searchTimer);
     const query = commandInput.value.trim();
     if (!query) {
+      searchGeneration++; // a search still running must not replace the prompt
       showTrainSearchPrompt();
       return;
     }
@@ -1260,6 +1388,44 @@ async function main(): Promise<void> {
     }
   }
 
+  /** Follow a train named by a link or a list, from `at` if it was running then, else its start. */
+  async function openTrain(train: TrainRef, at: number | null): Promise<void> {
+    const generation = ++spectateGeneration;
+    const unavailable = (reason: string) =>
+      showDetails(`
+        <div class="eyebrow">Train unavailable</div>
+        <h2>Could not open this train</h2>
+        <div class="empty">${escapeHtml(reason)}</div>`);
+    closeCommand();
+    const dataset = datasets.findIndex((info) => info.id === train.dataset);
+    if (dataset < 0 || !(train.day in manifests[dataset]!.days)) {
+      unavailable(`No data is published for it on ${fmtDay(train.day)}.`);
+      return;
+    }
+    showDetails(`
+      <div class="eyebrow">Opening train</div>
+      <h2>${escapeHtml(`Train ${trainNumber(train.trip, train.dataset)}`)}</h2>
+      <div class="sub">${escapeHtml(datasets[dataset]!.name)} · ${fmtDay(train.day)}</div>`);
+    try {
+      const [response, view] = await Promise.all([
+        ask(worker, { kind: "journey-by-trip", dataset, trip: train.trip, day: train.day, near: at }),
+        ensureView(dataset),
+      ]);
+      if (generation !== spectateGeneration) return;
+      if (!view) throw new Error(`the ${datasets[dataset]!.name} network could not be loaded`);
+      const journey = response.kind === "journey-result" ? response.result : null;
+      if (!journey) {
+        unavailable(`It is not in the published data for ${fmtDay(train.day)}.`);
+        return;
+      }
+      const midway = at !== null && at > journey.start && at < journey.end;
+      if (midway) seekTo(at);
+      await watchJourney(journey, !midway, generation);
+    } catch (error) {
+      if (generation === spectateGeneration) unavailable(error instanceof Error ? error.message : String(error));
+    }
+  }
+
   async function watchJourney(
     result: JourneySearchResult,
     seekToStart = true,
@@ -1328,7 +1494,7 @@ async function main(): Promise<void> {
       <div class="sub">${escapeHtml(route.from)} → ${escapeHtml(route.to)} · departed ${fmtShortTime(result.start, info.timezone)}</div>
       <div class="board"><h3>Journey identity</h3><div class="empty">${escapeHtml(result.tripId)}</div></div>
       ${crossBorderNote(result)}
-      <div class="watch-actions"><button class="primary" data-stop-spectating type="button">Stop spectating</button></div>
+      <div class="watch-actions"><button class="primary" data-stop-spectating type="button">Stop spectating</button><button class="secondary" data-copy-link type="button">Copy link</button></div>
       ${multiCountry ? sourceNote(result.dataset) : ""}`);
   }
 
@@ -1615,6 +1781,10 @@ async function main(): Promise<void> {
 
   setProgress(82, "Fetching the first train window…");
   refreshStaticLayers();
+  if (sharedLink?.train) {
+    await openTrain(sharedLink.train, sharedLink.time ?? null);
+    onFollowedTrain(true);
+  }
   await refill(clock.simTime);
   setProgress(100, "Ready");
   topbar.classList.remove("hidden");
@@ -1666,6 +1836,7 @@ async function main(): Promise<void> {
     refreshStaticLayers();
     if (!windowCovers(time, wantedDatasets())) void refill(time);
 
+    onFollowedTrain();
     const selected = selectedRef();
     const relevantLegs = relevantLegsFor(selected);
     // Average the route tangent across roughly six screen pixels. At national zoom this removes

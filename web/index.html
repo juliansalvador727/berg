@@ -30,6 +30,9 @@
             aria-expanded="false" aria-controls="filters">
             <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m8 2.5 5.5 3L8 8.5l-5.5-3Z" /><path d="m2.5 8.5 5.5 3 5.5-3" /><path d="m2.5 11 5.5 3 5.5-3" /></svg>
           </button>
+          <button id="share-button" class="icon-button" type="button" aria-label="Copy link to this moment" title="Copy link to this moment">
+            <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.8 9.2a2.6 2.6 0 0 0 3.7 0l2.2-2.2a2.6 2.6 0 0 0-3.7-3.7l-.8.8" /><path d="M9.2 6.8a2.6 2.6 0 0 0-3.7 0L3.3 9a2.6 2.6 0 0 0 3.7 3.7l.8-.8" /></svg>
+          </button>
         </nav>
 
         <section id="filters" class="panel hidden" aria-label="Map layers">
@@ -90,6 +93,7 @@
       </div>
 
       <div class="bottom-rail">
+        <div id="toast" class="toast hidden" role="status"></div>
         <div id="coverage" class="coverage hidden" role="status"></div>
         <div id="playbar" class="panel" aria-label="Playback">
           <button id="playback-button" class="play-button" type="button">

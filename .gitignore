@@ -24,6 +24,7 @@ storage/
 
 # Node
 node_modules/
+.wrangler/
 dist/
 .vite/
 playwright-report/
@@ -33,5 +34,6 @@ test-results/
 .env
 .env.*
 !.env.example
+.dev.vars*
 
 .claude

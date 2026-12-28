@@ -32,7 +32,7 @@ npm run preview -- --host localhost --port 5173
 The Playwright suite uses Chromium against the published R2 archive. It covers startup and clock
 movement, pause/resume and speed changes, service, delay, and country filters, historical navigation, train
 search, route spectating, direct train-arrow clicks, station boards, and the station/unspectate
-regression. The map interaction assertions use coordinates reported by an E2E-only hook and still
+regression, share links, and the popular-replays list. The map interaction assertions use coordinates reported by an E2E-only hook and still
 perform real pointer clicks on the deck.gl canvas; the hook is absent from normal builds.
 
 ```sh
@@ -52,6 +52,50 @@ npx wrangler pages deploy --branch main
 ```
 
 The checked-in default and the repository's `.env.local` both point at the published R2 dataset.
+
+## Share links
+
+`src/replay.ts` reads and writes them. The address bar follows the spectated train; the link
+buttons copy the exact moment as well.
+
+```
+?train=it/2026-06-10/FR+9584&t=2026-06-10T10:00:00Z   a train, from that moment
+?t=2026-06-10T10:00:00Z&at=47.3780/8.5400/11.0        a moment and a map view (lat/lon/zoom)
+```
+
+Trains are named by trip id, not `journey_id`: journey ids are ranks inside one day file, so
+rebuilding a day can renumber them.
+
+## Popular replays
+
+The one piece of server code: `functions/api/popular.ts`, a Pages Function that counts followed
+trains in Redis (Upstash; the client is `lib/redis.ts`). The map does not depend on it. Without Redis it
+answers 503 and the search palette shows only the hand-picked trains in `src/popular.ts`.
+
+- Following a train for 20 real seconds sends one count. A visitor counts once per train per UTC
+  day, and may send 30 an hour.
+- Each UTC day is a sorted set, `popular:day:<day>`, kept eight days. The list is the top ten over
+  the last seven.
+- Visitors are told apart by a keyed hash of their IP address, which expires within a day. The
+  address itself is never stored.
+- Counts are only as honest as their senders. What a client may submit is limited to what a train
+  can be called, because other visitors see it.
+
+Setup, once: create a Redis database at Upstash, add its REST URL and its standard (not read-only)
+token to the Pages project as the secrets `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`,
+then deploy. Pages applies secrets at the next deployment, and `wrangler pages deploy` must run
+from this directory to pick up `functions/`.
+
+`npm run dev` has no functions. To run them locally, put the two values in `web/.env`
+(ignored by git; a `.dev.vars` file would be read instead of it) and serve a build. That counts into
+whichever database the file names:
+
+```sh
+npm run build
+npx wrangler pages dev dist --ip localhost --port 5173
+```
+
+`npm run test:unit` covers the links and the endpoint, against a stand-in for Redis.
 
 ## Threading
 

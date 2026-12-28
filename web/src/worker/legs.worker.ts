@@ -47,6 +47,8 @@ export type WorkerRequestPayload =
   | { kind: "window"; simTime: number; lookahead: number; datasets: number[] }
   | { kind: "search"; query: string; simTime: number; datasets: number[] }
   | { kind: "journey"; dataset: number; journeyId: number; simTime: number }
+  /** A trip id can name two trains on one day (an overnight run's two nights); `near` picks one. */
+  | { kind: "journey-by-trip"; dataset: number; trip: string; day: string; near: number | null }
   | { kind: "journey-route"; dataset: number; journeyId: number; simTime: number }
   | {
       kind: "station-board";
@@ -518,23 +520,37 @@ async function journeyById(
   journeyId: number,
   simTime: number,
 ): Promise<JourneySearchResult | null> {
-  const { info, manifest } = dataset(index);
-  const day = dayKey(simTime);
-  if (!(day in manifest.days)) return null;
   const id = Math.max(0, Math.min(0xffff, Math.floor(journeyId)));
+  return findJourney(index, dayKey(simTime), `j.journey_id = ${id}`);
+}
+
+/** The day's journey matching `where`; of several, the one running at (or closest to) `near`. */
+async function findJourney(
+  index: number,
+  day: string,
+  where: string,
+  near: number | null = null,
+): Promise<JourneySearchResult | null> {
+  const { info, manifest } = dataset(index);
+  if (!(day in manifest.days)) return null;
+  const at = near === null ? null : Math.floor(near);
+  const closest = at === null ? "" : `greatest("start" - ${at}, ${at} - "end", 0), `;
   const res = await withFiles([journeyFileUrl(info.path, day), dayFileUrl(info.path, day)], ([journeys, legs]) => con!.query(`
-    SELECT
-      j.journey_id,
-      j.trip_id,
-      coalesce(j.line, '') AS line,
-      min(l.t_dep) AS "start",
-      max(l.t_dep + l.dur) AS "end",
-      arg_min(l.route_id, l.t_dep) AS first_route_id,
-      arg_min(l.flags, l.t_dep) AS first_flags
-    FROM read_parquet(${sqlString(journeys!)}) j
-    JOIN read_parquet(${sqlString(legs!)}) l USING (journey_id)
-    WHERE j.journey_id = ${id}
-    GROUP BY j.journey_id, j.trip_id, j.line
+    SELECT * FROM (
+      SELECT
+        j.journey_id,
+        j.trip_id,
+        coalesce(j.line, '') AS line,
+        min(l.t_dep)::BIGINT AS "start",
+        max(l.t_dep + l.dur)::BIGINT AS "end",
+        arg_min(l.route_id, l.t_dep) AS first_route_id,
+        arg_min(l.flags, l.t_dep) AS first_flags
+      FROM read_parquet(${sqlString(journeys!)}) j
+      JOIN read_parquet(${sqlString(legs!)}) l USING (journey_id)
+      WHERE ${where}
+      GROUP BY j.journey_id, j.trip_id, j.line
+    )
+    ORDER BY ${closest}"start"
     LIMIT 1`));
   if (res.numRows === 0) return null;
   const row = res.get(0)!;
@@ -712,6 +728,17 @@ self.onmessage = async (e: MessageEvent<WorkerRequest>) => {
         post({
           kind: "journey-result",
           result: await journeyById(e.data.dataset, e.data.journeyId, e.data.simTime),
+        });
+        break;
+      case "journey-by-trip":
+        post({
+          kind: "journey-result",
+          result: await findJourney(
+            e.data.dataset,
+            e.data.day,
+            `j.trip_id = ${sqlString(e.data.trip)}`,
+            e.data.near,
+          ),
         });
         break;
       case "journey-route":
