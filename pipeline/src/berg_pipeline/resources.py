@@ -25,7 +25,11 @@ R2_RETRY_MAX_DELAY_S = 30
 GZIP_SUFFIXES = {".json", ".bin", ".wasm"}
 # Always explicit: left unset, boto guesses from the temp file's .gz name and stores
 # application/gzip, which tells a browser the body is still a gzip file after decoding.
-CONTENT_TYPES = {".json": "application/json", ".bin": "application/octet-stream", ".wasm": "application/wasm"}
+CONTENT_TYPES = {
+    ".json": "application/json",
+    ".bin": "application/octet-stream",
+    ".wasm": "application/wasm",
+}
 
 
 def _gzip_copy(path: Path) -> Path:
@@ -37,7 +41,9 @@ def _gzip_copy(path: Path) -> Path:
         out.parent.mkdir(parents=True, exist_ok=True)
         partial = out.with_suffix(f".{os.getpid()}.part")
         with path.open("rb") as src, partial.open("wb") as raw:
-            with gzip.GzipFile(fileobj=raw, mode="wb", compresslevel=9, mtime=0, filename="") as dst:
+            with gzip.GzipFile(
+                fileobj=raw, mode="wb", compresslevel=9, mtime=0, filename=""
+            ) as dst:
                 shutil.copyfileobj(src, dst, 1 << 20)
         partial.replace(out)
     return out

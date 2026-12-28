@@ -1,4 +1,6 @@
+import gzip
 import hashlib
+from pathlib import Path
 
 import pytest
 from botocore.exceptions import ConnectionClosedError
@@ -48,36 +50,48 @@ def test_multipart_object_matches_sha256_metadata(tmp_path):
     assert not r2.object_matches(path, "static/routes.pmtiles", remote, client=Client("0" * 64))
 
 
-def test_upload_records_sha256_metadata(tmp_path):
+class UploadClient:
+    """Records one upload: the bytes sent, where to, and with which headers."""
+
+    def upload_file(self, path, bucket, key, ExtraArgs):  # noqa: N803
+        self.body = Path(path).read_bytes()
+        self.target = (bucket, key)
+        self.headers = ExtraArgs
+
+
+def test_upload_gzips_json_and_records_the_stored_sha256(tmp_path):
     path = tmp_path / "stations.json"
     path.write_bytes(b"{}")
 
-    class Client:
-        call = None
-
-        def upload_file(self, *args, **kwargs):
-            self.call = (args, kwargs)
-
-    client = Client()
+    client = UploadClient()
     _r2().upload(path, "static/stations.json", client=client)
 
-    assert client.call == (
-        (str(path), "bucket", "static/stations.json"),
-        {"ExtraArgs": {"Metadata": {"berg-sha256": hashlib.sha256(b"{}").hexdigest()}}},
-    )
+    assert client.target == ("bucket", "static/stations.json")
+    assert gzip.decompress(client.body) == b"{}"
+    # The checksum is of the stored bytes: object_matches compares it with what R2 holds.
+    assert client.headers == {
+        "Metadata": {"berg-sha256": hashlib.sha256(client.body).hexdigest()},
+        "ContentType": "application/json",
+        "ContentEncoding": "gzip",
+    }
+
+
+def test_upload_leaves_parquet_uncompressed(tmp_path):
+    path = tmp_path / "day.parquet"
+    path.write_bytes(b"PAR1")
+
+    client = UploadClient()
+    _r2().upload(path, "legs/2026/01/01.parquet", client=client)
+
+    assert client.body == b"PAR1"
+    assert client.headers == {"Metadata": {"berg-sha256": hashlib.sha256(b"PAR1").hexdigest()}}
 
 
 def test_upload_can_set_web_asset_headers(tmp_path):
     path = tmp_path / "duckdb.wasm"
     path.write_bytes(b"wasm")
 
-    class Client:
-        call = None
-
-        def upload_file(self, *args, **kwargs):
-            self.call = (args, kwargs)
-
-    client = Client()
+    client = UploadClient()
     _r2().upload(
         path,
         "static/duckdb.wasm",
@@ -86,16 +100,13 @@ def test_upload_can_set_web_asset_headers(tmp_path):
         cache_control="public, max-age=31536000, immutable",
     )
 
-    assert client.call == (
-        (str(path), "bucket", "static/duckdb.wasm"),
-        {
-            "ExtraArgs": {
-                "Metadata": {"berg-sha256": hashlib.sha256(b"wasm").hexdigest()},
-                "ContentType": "application/wasm",
-                "CacheControl": "public, max-age=31536000, immutable",
-            }
-        },
-    )
+    assert gzip.decompress(client.body) == b"wasm"
+    assert client.headers == {
+        "Metadata": {"berg-sha256": hashlib.sha256(client.body).hexdigest()},
+        "ContentType": "application/wasm",
+        "CacheControl": "public, max-age=31536000, immutable",
+        "ContentEncoding": "gzip",
+    }
 
 
 def test_upload_retries_transient_connection_failure(tmp_path, monkeypatch):
